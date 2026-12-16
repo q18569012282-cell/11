@@ -1,0 +1,66 @@
+name: Package MiaoBox 2.0
+on:
+  push:
+    branches: [mac-family-2]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile both architectures and sign locally
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c SHA256SUMS
+          ditto -x -k MiaoBox-2.0-source.zip .
+          src=MiaoBox/Mac/Sync
+          app=MiaoBox-2.0/喵片库同步.app
+          res="$app/Contents/Resources"
+          mkdir -p "$app/Contents/MacOS" "$res"
+          for arch in arm64 x86_64; do
+            xcrun --sdk macosx swiftc -O -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -module-name MiaoSync "$src"/*.swift -o "$arch"
+          done
+          lipo -create arm64 x86_64 -output "$app/Contents/MacOS/MiaoSync"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/MiaoSync"
+          cp "$src/Info.plist" "$app/Contents/"
+          cp "$src/AppIcon.icns" "$res/"
+          cp -R MiaoBox/ai MiaoBox/Mac/Review "$res/"
+          cp -R MiaoBox/edit MiaoBox/请先看我.txt MiaoBox-2.0/
+          test -s "$res/Review/review.js"
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --strict --all-architectures --verbose "$app"
+          ditto -c -k --keepParent --norsrc MiaoBox-2.0 MiaoBox-2.0-Mac.zip
+          ditto -x -k MiaoBox-2.0-Mac.zip check
+          codesign --verify --strict --all-architectures --verbose check/MiaoBox-2.0/喵片库同步.app
+          shasum -a 256 MiaoBox-2.0-Mac.zip > SHA256-Mac.txt
+          cat SHA256-Mac.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiaoBox-Mac
+          path: |
+            MiaoBox-2.0-Mac.zip
+            SHA256-Mac.txt
+          compression-level: 0
+          retention-days: 2
+  attach:
+    needs: mac
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MiaoBox-Mac
+      - name: Attach the verified package to the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256-Mac.txt
+          test "$(gh release view v2.0.0 --json isDraft -q .isDraft)" = true
+          gh release upload v2.0.0 MiaoBox-2.0-Mac.zip SHA256-Mac.txt
