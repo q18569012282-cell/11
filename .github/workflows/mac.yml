@@ -5,11 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  smoke:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx13.0 -module-name MiaoSync *.swift -o MiaoSync
+      - uses: actions/checkout@v4
+        with:
+          ref: 864e701ac5b67c9b262b6de4592591a398084415
+          path: package
+          persist-credentials: false
+      - name: Exercise real local inference, WebKit review and Finder output on bundled samples
+        run: |
+          ditto -x -k package/MiaoBox-2.0-source.zip .
+          mkdir -p Smoke.app/Contents/{MacOS,Resources}
+          cp -R MiaoBox/ai MiaoBox/Mac/Review Smoke.app/Contents/Resources/
+          cp MiaoBox/Mac/Sync/Info.plist Smoke.app/Contents/
+          xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -module-name MiaoSync Smoke.swift Catalog.swift Classifier.swift Desktop.swift Family.swift Footage.swift Hash.swift Photos.swift Review.swift ReviewData.swift Scan.swift -o Smoke.app/Contents/MacOS/MiaoSync
+          codesign --force --sign - --timestamp=none Smoke.app
+          Smoke.app/Contents/MacOS/MiaoSync
